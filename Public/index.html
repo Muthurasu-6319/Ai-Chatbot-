@@ -1,0 +1,494 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Enterprise Code & Document Analyzer</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Custom styles are embedded here now to ensure single-file compliance -->
+    <style>
+      @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
+      body {
+        font-family: 'Inter', sans-serif;
+      }
+      ::-webkit-scrollbar { width: 6px; }
+      ::-webkit-scrollbar-thumb { background: #4b5563; border-radius: 3px; }
+      
+      /* Base Chat message styling */
+      .msg {
+        max-width: 75%;
+        padding: 12px 16px;
+        border-radius: 18px;
+        line-height: 1.5;
+        font-size: 0.95rem;
+        word-wrap: break-word;
+        white-space: pre-wrap;
+        box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1); /* Subtle shadow for depth */
+      }
+      /* User messages (Right alignment) */
+      .msg.user { 
+        margin-left: auto;
+        background: #3b82f6; /* Blue 500 */
+        color: white; 
+        border-bottom-right-radius: 4px;
+      }
+      /* Bot messages (Left alignment) */
+      .msg.bot { 
+        margin-right: auto;
+        background: #1f2937; /* Gray 800 */
+        color: #e5e7eb; /* Gray 200 */
+        border-bottom-left-radius: 4px;
+      }
+      /* Markdown content styling */
+      .msg.bot pre {
+        background: #0f172a; /* Slate 900 */
+        padding: 12px;
+        border-radius: 8px;
+        overflow-x: auto;
+        margin-top: 10px;
+        color: #cbd5e1;
+        border: 1px solid #334155; /* Subtle border for code blocks */
+      }
+      /* Ensure messages are vertically aligned within the chat history */
+      #messagesDiv > div {
+          display: flex;
+          flex-direction: column;
+      }
+      .chat-btn-group button {
+        @apply px-4 py-2 text-sm rounded-lg bg-gray-700 hover:bg-gray-600 transition duration-150 shadow-inner;
+      }
+      /* Style for the Context Viewer Modal content */
+      #contextViewerContent {
+        white-space: pre-wrap;
+        font-family: monospace;
+        font-size: 0.875rem;
+        line-height: 1.4;
+      }
+
+      /* Advanced UI: Typing indicator animation */
+      .typing-dots span {
+        display: inline-block;
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background-color: #94a3b8; /* Slate 400 */
+        margin-right: 3px;
+        animation: typing 1.2s infinite ease-in-out;
+      }
+      .typing-dots span:nth-child(1) { animation-delay: 0s; }
+      .typing-dots span:nth-child(2) { animation-delay: 0.2s; }
+      .typing-dots span:nth-child(3) { animation-delay: 0.4s; }
+
+      @keyframes typing {
+        0%, 100% { transform: translateY(0); opacity: 0.5; }
+        50% { transform: translateY(-3px); opacity: 1; }
+      }
+    </style>
+  </head>
+  <body class="bg-gray-950 text-white flex h-screen">
+    <!-- Sidebar -->
+    <aside class="w-72 bg-gray-900 p-4 flex flex-col border-r border-indigo-900/50 shadow-2xl">
+      <h2 class="text-2xl font-bold mb-6 text-indigo-400">Analysis Hub</h2>
+      <div class="space-y-3 mb-6">
+        <button id="newChatBtn" class="w-full px-4 py-3 bg-indigo-600 rounded-xl font-semibold hover:bg-indigo-500 transition duration-200 shadow-lg">+ Start New Session</button>
+      </div>
+
+      <h3 class="text-lg font-semibold mb-3 text-gray-300">Session History</h3>
+      <ul id="chatHistoryList" class="space-y-2 overflow-y-auto flex-1">
+        <!-- History items will be rendered here -->
+      </ul>
+      
+      <!-- Action Buttons -->
+      <div class="mt-4 pt-4 border-t border-gray-800 flex justify-between chat-btn-group">
+        <!-- View Selected will show the large document viewer -->
+        <button id="viewChatBtn" class="w-full mr-2 hidden">View Context</button> 
+        <button id="deleteChatBtn" class="w-full ml-2 hidden">Delete Session</button>
+      </div>
+    </aside>
+
+    <!-- Main Chat Area -->
+    <main class="flex-1 flex flex-col">
+      <header class="p-4 border-b border-gray-800 text-2xl font-bold text-gray-100 shadow-md bg-gray-900">
+        Enterprise Document Analyzer
+      </header>
+
+      <div id="messagesDiv" class="flex-1 p-6 overflow-y-auto space-y-4 flex flex-col">
+        <!-- Messages will be rendered here -->
+      </div>
+
+      <form id="chatForm" class="p-4 border-t border-gray-800 bg-gray-900 flex items-end rounded-t-xl m-0 shadow-2xl">
+        
+        <!-- File Upload Area -->
+        <label for="fileInput" class="cursor-pointer flex items-center justify-center bg-indigo-700 hover:bg-indigo-600 p-3 rounded-xl mr-3 h-12 transition duration-200 shadow-lg" title="Upload a ZIP or single file for analysis">
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+          </svg>
+        </label>
+        <input id="fileInput" type="file" class="hidden" accept=".zip, .txt, .md, .js, .jsx, .ts, .tsx, .html, .css, .json, .py, .java, .c, .cpp, .h, .hpp, .sh, .xml, .yml, .yaml" />
+        
+        <!-- Prompt Input -->
+        <textarea id="promptInput" rows="1" placeholder="Ask about the files or query the AI..." class="flex-1 bg-gray-800 border border-gray-700 outline-none text-white rounded-xl resize-none px-4 py-3 mr-3 transition duration-150 focus:border-indigo-500 shadow-inner" 
+        oninput='this.style.height = "";this.style.height = Math.min(this.scrollHeight, 150) + "px";'></textarea>
+        
+        <!-- Submit Button -->
+        <button type="submit" class="bg-indigo-600 hover:bg-indigo-500 p-3 rounded-xl h-12 flex items-center justify-center transition duration-200 shadow-lg">
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
+          </svg>
+        </button>
+      </form>
+    </main>
+    
+    <!-- Custom Modal for Confirmation/Alerts -->
+    <div id="customModal" class="fixed inset-0 bg-black bg-opacity-75 hidden items-center justify-center z-50">
+      <div class="bg-gray-800 p-6 rounded-xl shadow-2xl max-w-sm w-full border border-gray-700">
+        <h4 id="modalTitle" class="text-xl font-bold mb-4 text-indigo-400"></h4>
+        <p id="modalMessage" class="mb-6 text-gray-300"></p>
+        <div id="modalButtons" class="flex justify-end space-x-3">
+          <!-- Buttons dynamically added -->
+        </div>
+      </div>
+    </div>
+    
+    <!-- CONTEXT VIEWER MODAL (The Canvas for large documents) -->
+    <div id="contextViewerModal" class="fixed inset-0 bg-black bg-opacity-95 hidden items-center justify-center z-40 p-4">
+      <div class="bg-gray-900 p-6 rounded-xl shadow-2xl max-w-4xl w-full h-full flex flex-col border border-gray-700">
+        <div class="flex justify-between items-center pb-4 border-b border-gray-700">
+          <h4 class="text-2xl font-bold text-indigo-400">Document Context Viewer</h4>
+          <button onclick="document.getElementById('contextViewerModal').classList.add('hidden')" class="text-gray-400 hover:text-white transition duration-200 text-3xl">&times;</button>
+        </div>
+        <div class="flex-1 overflow-y-auto pt-4">
+          <pre id="contextViewerContent" class="text-gray-300"></pre>
+        </div>
+      </div>
+    </div>
+
+    <!-- Main App Script -->
+    <script>
+      const messagesDiv = document.getElementById('messagesDiv');
+      const chatForm = document.getElementById('chatForm');
+      const promptInput = document.getElementById('promptInput');
+      const fileInput = document.getElementById('fileInput');
+      const newChatBtn = document.getElementById('newChatBtn');
+      const chatHistoryList = document.getElementById('chatHistoryList');
+      const deleteChatBtn = document.getElementById('deleteChatBtn');
+      const viewChatBtn = document.getElementById('viewChatBtn');
+      
+      // Modal elements
+      const customModal = document.getElementById('customModal');
+      const modalTitle = document.getElementById('modalTitle');
+      const modalMessage = document.getElementById('modalMessage');
+      const modalButtons = document.getElementById('modalButtons');
+      
+      // Context Viewer elements
+      const contextViewerModal = document.getElementById('contextViewerModal');
+      const contextViewerContent = document.getElementById('contextViewerContent');
+
+
+      let chats = JSON.parse(localStorage.getItem('chats') || '[]');
+      let currentChatIndex = -1; // -1 for new chat
+      let currentChatMessages = [];
+      let fileContext = '';
+      
+      // --- Modal Functions ---
+      function showModal(title, message, type = 'alert', onConfirm = () => {}) {
+          modalTitle.textContent = title;
+          modalMessage.textContent = message;
+          modalButtons.innerHTML = '';
+
+          const closeButton = document.createElement('button');
+          closeButton.textContent = 'Close';
+          closeButton.className = 'px-4 py-2 bg-gray-600 rounded-lg hover:bg-gray-500 transition duration-150';
+          closeButton.onclick = () => customModal.classList.add('hidden');
+          
+          if (type === 'confirm') {
+              const confirmButton = document.createElement('button');
+              confirmButton.textContent = 'Confirm';
+              confirmButton.className = 'px-4 py-2 bg-red-600 rounded-lg hover:bg-red-500 transition duration-150';
+              confirmButton.onclick = () => {
+                  customModal.classList.add('hidden');
+                  onConfirm();
+              };
+              modalButtons.appendChild(confirmButton);
+              modalButtons.appendChild(closeButton);
+          } else { // alert
+              modalButtons.appendChild(closeButton);
+          }
+
+          customModal.classList.remove('hidden');
+          customModal.classList.add('flex');
+      }
+      
+      function showContextViewer(content) {
+          if (!content || content.includes('No recognizable text files found')) {
+             showModal('No File Context', 'This session was either a regular chat or the uploaded file did not contain extractable text content.');
+             return;
+          }
+          contextViewerContent.textContent = content;
+          contextViewerModal.classList.remove('hidden');
+          contextViewerModal.classList.add('flex');
+      }
+
+      // --- Chat History Functions ---
+
+      function renderHistory() {
+        chatHistoryList.innerHTML = '';
+        chats.forEach((chat, i) => {
+          const li = document.createElement('li');
+          
+          // Use an icon to indicate the source/type
+          const icon = chat.fileContext ? 
+              '<svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 inline mr-2 text-yellow-400" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M4 4a2 2 0 012-2h4.586A2 2 0 0112 2.586L15.414 6a2 2 0 01.586 1.414V16a2 2 0 01-2 2H6a2 2 0 01-2-2V4zm2 2h2v2H6V6z" clip-rule="evenodd" /></svg>' : 
+              '<svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 inline mr-2 text-green-400" viewBox="0 0 20 20" fill="currentColor"><path d="M7 3a1 1 0 000 2h6a1 1 0 100-2H7zM4 6a1 1 0 011-1h10a1 1 0 011 1v10a1 1 0 01-1 1H5a1 1 0 01-1-1V6z" /></svg>';
+
+          li.innerHTML = icon + (chat.title || `Chat ${i + 1}`);
+          li.className = 'p-3 bg-gray-800 rounded-lg cursor-pointer hover:bg-indigo-600/50 transition duration-150 truncate';
+          
+          if (i === currentChatIndex) {
+              li.classList.remove('bg-gray-800', 'hover:bg-indigo-600/50');
+              li.classList.add('bg-indigo-700', 'hover:bg-indigo-700'); /* Changed selection highlight */
+          } else {
+              li.classList.add('bg-gray-800', 'hover:bg-indigo-600/50');
+              li.classList.remove('bg-indigo-700');
+              li.onclick = () => selectChat(i);
+          }
+          
+          chatHistoryList.appendChild(li);
+        });
+        
+        // Show/Hide buttons based on selection
+        if (currentChatIndex !== -1) {
+            deleteChatBtn.classList.remove('hidden');
+            viewChatBtn.classList.remove('hidden');
+        } else {
+            deleteChatBtn.classList.add('hidden');
+            viewChatBtn.classList.add('hidden');
+        }
+      }
+
+      function selectChat(index) {
+          currentChatIndex = index;
+          openChat(index); // Load messages and context
+          
+          // Set button actions for the selected chat
+          viewChatBtn.onclick = () => {
+             // Retrieve context from the selected chat object
+             const contextToView = chats[currentChatIndex].fileContext || '';
+             showContextViewer(contextToView);
+          };
+          deleteChatBtn.onclick = () => deleteChat(currentChatIndex);
+          
+          renderHistory(); // Re-render to highlight selection
+      }
+      
+      function openChat(index) {
+        if (index < 0 || index >= chats.length) return;
+        const chat = chats[index];
+        currentChatMessages = chat.messages;
+        fileContext = chat.fileContext || '';
+        renderMessages();
+        messagesDiv.scrollTop = messagesDiv.scrollHeight;
+      }
+      
+      function deleteChat(index) {
+          showModal('Confirm Deletion', 'Are you sure you want to delete this session? This action cannot be undone.', 'confirm', () => {
+              chats.splice(index, 1);
+              localStorage.setItem('chats', JSON.stringify(chats));
+              
+              if (currentChatIndex === index) {
+                  // If current chat is deleted, start a new one
+                  currentChatMessages = [];
+                  fileContext = '';
+                  currentChatIndex = -1;
+                  renderMessages(); // Clear messages
+                  addMessage('Session deleted. Starting a new session.', 'bot');
+              } else if (currentChatIndex > index) {
+                  // Adjust index if a previous chat was deleted
+                  currentChatIndex--;
+              }
+              
+              renderHistory();
+          });
+      }
+
+      function saveChat() {
+        if (currentChatMessages.length === 0) return;
+        
+        const newChat = { 
+            title: currentChatMessages[0]?.content?.slice(0, 35) + '...' || 'New Session', 
+            messages: currentChatMessages,
+            fileContext: fileContext
+        };
+        
+        if (currentChatIndex === -1) {
+            // New chat: add it to the list
+            chats.push(newChat);
+            currentChatIndex = chats.length - 1;
+        } else {
+            // Existing chat: update it
+            chats[currentChatIndex] = newChat;
+        }
+
+        localStorage.setItem('chats', JSON.stringify(chats));
+        renderHistory();
+      }
+
+      // --- Message Rendering ---
+      function createLoadingDots() {
+          return '<div class="typing-dots"><span style="background-color: #3b82f6;"></span><span style="background-color: #3b82f6;"></span><span style="background-color: #3b82f6;"></span></div>';
+      }
+
+      function addMessage(content, role = 'bot', isPending = false) {
+        const div = document.createElement('div');
+        div.className = `msg ${role}`;
+        
+        if (isPending) {
+            div.innerHTML = createLoadingDots();
+            div.id = 'pendingMessage'; // Tag for removal
+        } else {
+            // Use innerHTML to handle Markdown formatting
+            div.innerHTML = content.replace(/\n/g, '<br>');
+        }
+
+        messagesDiv.appendChild(div);
+        messagesDiv.scrollTop = messagesDiv.scrollHeight;
+      }
+
+      function renderMessages() {
+        messagesDiv.innerHTML = '';
+        if (fileContext) {
+             const fileMsg = `**Context Loaded:** Content from the uploaded file is now active for this session. Ask any questions about it.`;
+             addMessage(fileMsg, 'bot');
+        } else {
+             // Show welcome message only if no context is loaded and no previous messages exist
+             if (currentChatMessages.length === 0) {
+                 addMessage('Welcome! Start a new professional session by asking a question or uploading a file for analysis.', 'bot');
+             }
+        }
+        currentChatMessages.forEach(m => addMessage(m.content, m.role));
+      }
+
+      // --- Main Logic ---
+
+      newChatBtn.onclick = () => {
+        saveChat(); // Save the current session before starting a new one
+        currentChatMessages = [];
+        fileContext = '';
+        currentChatIndex = -1;
+        renderMessages(); // Clear messages
+        renderHistory();
+      };
+
+      // Handle Chat Submission
+      chatForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const text = promptInput.value.trim();
+        if (!text) return;
+        
+        addMessage(text, 'user');
+        currentChatMessages.push({ role: 'user', content: text });
+        promptInput.value = '';
+        promptInput.style.height = 'auto'; // Reset height
+
+        addMessage('', 'bot', true); // Show loading dots
+        const pendingMsg = document.getElementById('pendingMessage');
+        
+        try {
+            // --- SYSTEM INSTRUCTION LOGIC ---
+            let systemInstruction = "You are a highly professional and analytical AI assistant specializing in software, data, and document analysis (e.g., code, reports, technical specifications). Your responses must be clear, detailed, accurate, and structured using Markdown. Always adopt an encouraging and professional tone. IMPORTANT: Your default response language is English. Only switch to a mix of English and Tamil (Tanglish) if the user explicitly requests it.";
+
+            // Check if the user explicitly requested Tanglish for this turn
+            const userRequestTanglish = text.toLowerCase().includes('tanglish') || text.toLowerCase().includes('tamil');
+            if (userRequestTanglish) {
+                systemInstruction = systemInstruction.replace("Your default response language is English. Only switch to a mix of English and Tamil (Tanglish) if the user explicitly requests it.", "Your response language is a mix of English and Tamil (Tanglish) as explicitly requested by the user.");
+            }
+            // --- END SYSTEM INSTRUCTION LOGIC ---
+            
+            const res = await fetch('/api/chat', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ 
+                  messages: currentChatMessages,
+                  fileContext: fileContext, 
+                  systemInstruction: systemInstruction 
+              })
+            });
+
+            const data = await res.json();
+            pendingMsg?.remove(); // Remove loading dots
+            
+            if (data.ok) {
+              const reply = data.reply || "Could not get a text reply.";
+              addMessage(reply, 'bot');
+              currentChatMessages.push({ role: 'bot', content: reply });
+              saveChat(); // Save chat after successful bot reply
+            } else {
+              addMessage(`Error: ${data.error}`, 'bot');
+              currentChatMessages.pop(); // Remove user message if chat failed
+              showModal('Chat Error', `An API error occurred: ${data.error}. Please check the server logs.`);
+            }
+        } catch(error) {
+            console.error('Fetch Error:', error);
+            pendingMsg?.remove();
+            addMessage('Error: Could not connect to the analysis server.', 'bot');
+            showModal('Connection Error', 'Could not connect to the backend server. Please ensure the server is running.');
+        }
+      });
+      
+      // Handle File Upload 
+      fileInput.addEventListener('change', async () => {
+        const file = fileInput.files[0];
+        if (!file) return;
+        
+        // --- LOGIC CHANGE: Load context into the current chat. ---
+        
+        // Save the current chat state *before* adding the upload message
+        saveChat(); 
+        
+        addMessage(`Uploading and preparing ${file.name} for analysis...`, 'user');
+        
+        const form = new FormData();
+        form.append('file', file);
+        
+        addMessage('', 'bot', true); // Show loading dots for file analysis
+        const pendingMsg = document.getElementById('pendingMessage');
+        
+        try {
+            const res = await fetch('/api/upload-file', { method: 'POST', body: form });
+            const data = await res.json();
+            pendingMsg?.remove(); // Remove loading dots
+
+            if (data.ok) {
+                // Set the file context for the current session
+                fileContext = data.context; 
+                
+                // Add the initial analysis as a message
+                const analysisMessage = data.analysis || "File uploaded successfully, but no summary was generated.";
+                addMessage(analysisMessage, 'bot');
+                currentChatMessages.push({ role: 'bot', content: analysisMessage });
+                
+                // Add the context confirmation message
+                addMessage('**Context Updated:** The file content is now available for this session. Ask specific questions about it.', 'bot');
+
+                saveChat(); // Save the session with the new file context
+            } else {
+                addMessage(`File Error: ${data.error}`, 'bot');
+                showModal('Upload Error', `File analysis failed: ${data.error}.`);
+            }
+        } catch(error) {
+            console.error('Upload Fetch Error:', error);
+            pendingMsg?.remove();
+            addMessage('Error: Could not process file upload.', 'bot');
+            showModal('Connection Error', 'Could not process file upload due to server error.');
+        }
+        
+        // Clear file input so the same file can be uploaded again
+        fileInput.value = null; 
+      });
+
+      // Initial load
+      newChatBtn.click(); // Automatically start a new session on load
+      renderHistory();
+    </script>
+  </body>
+</html>

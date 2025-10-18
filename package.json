@@ -1,0 +1,15 @@
+{
+  "name": "enterprise-document-analyzer",
+  "version": "1.0.0",
+  "description": "Professional Chatbot for document/code analysis with context memory and enhanced stability.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "adm-zip": "^0.5.9",
+    "axios": "^1.4.0",
+    "express": "^4.18.2",
+    "multer": "^1.4.5-lts.1"
+  }
+}
